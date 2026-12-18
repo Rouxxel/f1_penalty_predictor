@@ -1,0 +1,32 @@
+{
+  "document_id": "doc_2025_001",
+  "source_pdf": "tests/fixtures/nlp/doc_2025_001.pdf",
+  "document_type": "decision",
+  "event": "Australian Grand Prix",
+  "event_slug": "australian_grand_prix",
+  "season": 2025,
+  "title": "2025 Australian Grand Prix - Decision - Car 1 - Leaving the track.pdf",
+  "raw_text": "",
+  "parsed_fields": {
+    "document_no": "1",
+    "date": "16 March 2025",
+    "time": "",
+    "grand_prix": "AUSTRALIAN GRAND PRIX",
+    "car_number": "1",
+    "driver_name": "Max Verstappen",
+    "competitor": "Oracle Red Bull Racing",
+    "session": "Race",
+    "fact": "Car 1 left the track at Turn 1 and allegedly gained a lasting advantage.",
+    "offence": "Alleged breach of Article 33.3 of the Sporting Regulations.",
+    "decision": "LEAKY_DECISION No further action.",
+    "reason": "LEAKY_REASON The Stewards determined that no lasting advantage was gained.",
+    "opponent_car_numbers": [],
+    "turn_number": "1",
+    "penalty": "no_further_action",
+    "superlicense_points_added": "",
+    "mentioned_article": "33.3",
+    "driver_at_fault": ""
+  },
+  "parse_confidence": 1.0,
+  "parse_errors": []
+}

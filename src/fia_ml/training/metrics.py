@@ -48,5 +48,6 @@ def compute_metrics(
         "labels": label_order,
     }
     if y_proba is not None:
-        metrics["log_loss"] = float(log_loss(y_true, y_proba, labels=label_order))
+        proba_labels = labels if labels is not None else list(range(np.asarray(y_proba).shape[1]))
+        metrics["log_loss"] = float(log_loss(y_true, y_proba, labels=proba_labels))
     return metrics
