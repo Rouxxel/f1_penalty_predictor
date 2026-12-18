@@ -4,7 +4,33 @@
 Bare ``python main.py`` prints help and exits without running anything.
 Pass ``--run`` to execute, or ``--dry-run`` to preview the plan only.
 If a phase already completed, you are prompted ``Run it again? [Y/N]``.
-Use ``--force`` to skip prompts (e.g. after backfilling 2020-2024 data).
+Answering N (or just Enter) skips that phase. In a non-interactive shell
+(script, IDE run button, CI) the phase is skipped without asking.
+Use ``--force`` to skip prompts and always re-run.
+
+Without ``--season``, the seasons come from ``inputs.seasons`` in
+``configs/xgboost.yaml`` (every configured year, not just one).
+
+Refresh one season's dataset after new races (no training):
+
+    # Downloads only PDFs not yet on disk, then parse -> build -> enrich -> validate.
+    # The dataset phase counts as "already ran" when processed_{season}.csv exists,
+    # so --force is needed or the phase is skipped and nothing is downloaded.
+    python main.py --run --dataset-only --season 2026 --force
+
+    # Preview first: expect phases ["dataset"], seasons [2026]
+    python main.py --dry-run --dataset-only --season 2026
+
+    # Optional: rebuild data/processed/incidents.parquet (input of V2 and
+    # normative) from the refreshed CSVs, without training anything.
+    # main.py cannot do this alone: --only v1 also trains and evaluates.
+    python -m fia_ml.training.run_training --config configs/xgboost.yaml --stage prepare
+
+    Only the download is incremental: parse, build, enrich and validate
+    redo the whole season and overwrite its CSVs. If
+    data/raw/fia/{season}/download_failures.json exists, download first
+    retries those failures and only crawls the FIA pages for new events
+    while some failures remain; delete the file to force a full crawl.
 
 Examples:
 
