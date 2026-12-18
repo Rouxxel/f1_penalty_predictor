@@ -223,3 +223,84 @@ def test_map_event_to_round_handles_fia_vs_ergast_naming():
     assert map_event_to_round("São Paulo Grand Prix", cal_2026) == 20
     assert map_event_to_round("Pre-Season Testing", cal_2026) is None
     assert map_event_to_round("", cal_2026) is None
+
+
+def _ergast_cache_cfg(cfg, cache_dir: Path):
+    cfg.paths = {**cfg.paths, "ergast_cache": str(cache_dir)}
+    cfg.enrichment = {**cfg.enrichment, "ergast_request_delay_seconds": 0}
+    return cfg
+
+
+@pytest.fixture
+def ergast_cache_dir():
+    import shutil
+
+    cache_dir = ROOT / "tests" / "_tmp_ergast_cache"
+    shutil.rmtree(cache_dir, ignore_errors=True)
+    yield cache_dir
+    shutil.rmtree(cache_dir, ignore_errors=True)
+
+
+def test_fetch_with_cache_refetches_cached_empty_payload(cfg, ergast_cache_dir):
+    """A round cached empty before it was run must be fetched again, then cached."""
+    from fia_ml.data.enrichment import ergast
+
+    cfg = _ergast_cache_cfg(cfg, ergast_cache_dir)
+    empty = {"MRData": {"total": "0", "StandingsTable": {"StandingsLists": []}}}
+    full = {"MRData": {"total": "20", "StandingsTable": {"StandingsLists": [{"DriverStandings": []}]}}}
+    calls: list[str] = []
+
+    def fake_fetch(url, _cfg):
+        calls.append(url)
+        return empty if len(calls) == 1 else full
+
+    with patch.object(ergast, "_fetch_json", side_effect=fake_fetch):
+        assert ergast.fetch_with_cache("2025/22/driverStandings.json", cfg) == empty
+        assert not (ergast_cache_dir / "2025" / "2025_22_driverStandings.json").exists()
+        assert ergast.fetch_with_cache("2025/22/driverStandings.json", cfg) == full
+        assert ergast.fetch_with_cache("2025/22/driverStandings.json", cfg) == full
+    assert len(calls) == 2
+
+
+def test_fetch_with_cache_reports_every_base_error(cfg, ergast_cache_dir):
+    import urllib.error
+
+    from fia_ml.data.enrichment import ergast
+
+    cfg = _ergast_cache_cfg(cfg, ergast_cache_dir)
+
+    def fake_fetch(url, _cfg):
+        code = 403 if "jolpi" in url else 404
+        raise urllib.error.HTTPError(url, code, "blocked", None, None)
+
+    with patch.object(ergast, "_fetch_json", side_effect=fake_fetch):
+        with pytest.raises(RuntimeError) as exc_info:
+            ergast.fetch_with_cache("2025/1/results.json", cfg)
+    message = str(exc_info.value)
+    assert "HTTP Error 403" in message
+    assert "HTTP Error 404" in message
+
+
+def test_fetch_json_uses_ergast_user_agent_not_scraper_browser_agent(cfg):
+    from fia_ml.data.enrichment import ergast
+
+    sent: dict[str, str] = {}
+
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"MRData": {"total": "1"}}'
+
+    def fake_urlopen(req, timeout):
+        sent["ua"] = req.get_header("User-agent")
+        return _Response()
+
+    with patch.object(ergast.urllib.request, "urlopen", side_effect=fake_urlopen):
+        ergast._fetch_json("https://api.jolpi.ca/ergast/f1/2025.json", cfg)
+    assert sent["ua"] == cfg.enrichment.get("ergast_user_agent", "f1-penalty-predictor/1.0")
+    assert "Mozilla" not in sent["ua"]

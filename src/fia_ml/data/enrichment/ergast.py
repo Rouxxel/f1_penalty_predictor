@@ -21,11 +21,10 @@ from fia_ml.utils import secure_file_io as sio
 
 
 def _fetch_json(url: str, cfg: PipelineConfig) -> dict[str, Any]:
-    scraper = cfg.scraper
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": scraper.get("user_agent", "f1-penalty-predictor/1.0")},
-    )
+    # Not the scraper's browser user agent: Jolpica sits behind Cloudflare, which answers
+    # a Chrome user agent sent from urllib with a 403 challenge page.
+    user_agent = cfg.enrichment.get("ergast_user_agent", "f1-penalty-predictor/1.0")
+    req = urllib.request.Request(url, headers={"User-Agent": user_agent})
     max_retries = int(cfg.enrichment.get("ergast_max_retries", 5))
     for attempt in range(max_retries + 1):
         try:
@@ -40,27 +39,40 @@ def _fetch_json(url: str, cfg: PipelineConfig) -> dict[str, Any]:
     raise RuntimeError("unreachable")  # pragma: no cover
 
 
+def _is_empty_payload(payload: dict[str, Any]) -> bool:
+    """True for a response with no rows, e.g. standings or results of a round not yet run."""
+    return str(payload.get("MRData", {}).get("total", "")) == "0"
+
+
 def fetch_with_cache(relative_path: str, cfg: PipelineConfig) -> dict[str, Any]:
     cache_root = ensure_dir(cfg.path("ergast_cache") / str(cfg.season))
     cache_file = cache_root / relative_path.replace("/", "_")
     if cache_file.exists():
-        return sio.read_json(cache_file)
+        cached = sio.read_json(cache_file)
+        # Empty responses are refetched: the round may have run since they were cached.
+        if not _is_empty_payload(cached):
+            return cached
 
     bases = [
         cfg.enrichment.get("ergast_base_url", "https://api.jolpi.ca/ergast/f1").rstrip("/"),
         cfg.enrichment.get("ergast_fallback_url", "https://ergast.com/api/f1").rstrip("/"),
     ]
+    errors: list[str] = []
     last_error: Exception | None = None
     for base in bases:
         url = f"{base}/{relative_path}"
         try:
             payload = _fetch_json(url, cfg)
-            sio.write_json(cache_file, payload)
+            if not _is_empty_payload(payload):
+                sio.write_json(cache_file, payload)
             time.sleep(float(cfg.enrichment.get("ergast_request_delay_seconds", 1.0)))
             return payload
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            errors.append(f"{base}: {exc}")
             last_error = exc
-    raise RuntimeError(f"Ergast fetch failed for {relative_path}: {last_error}") from last_error
+    raise RuntimeError(
+        f"Ergast fetch failed for {relative_path}: {'; '.join(errors)}"
+    ) from last_error
 
 
 def load_season_calendar(cfg: PipelineConfig) -> list[dict[str, Any]]:
